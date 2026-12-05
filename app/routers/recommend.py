@@ -1,4 +1,10 @@
-"""Apriori recommendation endpoints."""
+"""Les routes de recommandation : la raison d'etre de l'API.
+
+Trois routes :
+    POST /recommend                    plusieurs films en entree (cas general)
+    GET  /recommend/{movie_id}         un seul film (page "fiche film")
+    GET  /recommend/rules/for/{id}     inspection des regles brutes
+"""
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -17,12 +23,23 @@ router = APIRouter(prefix="/recommend", tags=["recommend"])
 
 @router.post("", response_model=RecommendResponse)
 async def recommend(payload: RecommendRequest) -> RecommendResponse:
+    """La route principale : des films aimes en entree, des recommandations
+    classees en sortie.
+
+    POST et non GET car la liste de films peut etre longue : on ne veut pas
+    d'une URL a 200 identifiants.
+    """
     if recommender.catalog.empty:
+        # 503 (service indisponible) et non 500 : ce n'est pas un bug, c'est une
+        # etape d'installation manquante, et le message le dit explicitement
         raise HTTPException(
             status_code=503,
             detail="Catalog not loaded. Run `python -m pipeline.train_apriori` first.",
         )
 
+    # Tout le travail se fait ici ; le reste de la fonction n'est que mise en
+    # forme. fallback_used indique si les resultats viennent des regles ou du
+    # repli par genre / popularite.
     items, fallback_used = recommender.recommend(
         seeds=payload.movie_ids,
         top_n=payload.top_n,
@@ -30,6 +47,7 @@ async def recommend(payload: RecommendRequest) -> RecommendResponse:
         min_lift=payload.min_lift,
     )
 
+    # Les affiches, en un seul aller-retour parallele pour toute la liste
     if payload.with_posters and items:
         meta = await tmdb_client.get_many([i["movie"].get("tmdb_id") for i in items])
         for item in items:
@@ -45,6 +63,7 @@ async def recommend(payload: RecommendRequest) -> RecommendResponse:
             Recommendation(
                 movie=Movie(**item["movie"]),
                 score=item["score"],
+                # None quand la recommandation vient du repli
                 confidence=item["confidence"],
                 lift=item["lift"],
                 support=item["support"],
@@ -62,7 +81,12 @@ async def recommend_for_movie(
     top_n: int = Query(10, ge=1, le=100),
     with_posters: bool = True,
 ) -> RecommendResponse:
-    """Convenience: recommendations from a single seed movie."""
+    """Convenience: recommendations from a single seed movie.
+
+    Le cas d'usage d'une page "fiche film" : un simple GET, cacheable par un
+    navigateur ou un CDN. On delegue a la route POST pour n'avoir qu'une seule
+    implementation a maintenir.
+    """
     return await recommend(
         RecommendRequest(
             movie_ids=[movie_id], top_n=top_n, with_posters=with_posters
@@ -74,8 +98,14 @@ async def recommend_for_movie(
 async def rules_for_movie(
     movie_id: int, limit: int = Query(20, ge=1, le=200)
 ) -> list[Rule]:
-    """Inspect the raw rules whose antecedent contains this movie."""
+    """Inspect the raw rules whose antecedent contains this movie.
+
+    Route de DIAGNOSTIC, pas destinee au front : elle sert a comprendre
+    pourquoi l'API recommande ce qu'elle recommande. Tres utile pour regler les
+    seuils ou expliquer le projet.
+    """
     if recommender.rules.empty:
+        # liste vide et non 503 : l'absence de regles est une reponse valide ici
         return []
     out: list[Rule] = []
     for rule in recommender.rules.itertuples(index=False):
@@ -90,5 +120,5 @@ async def rules_for_movie(
                 )
             )
         if len(out) >= limit:
-            break
+            break  # les regles sont deja triees par lift decroissant
     return out

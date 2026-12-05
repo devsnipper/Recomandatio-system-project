@@ -19,7 +19,14 @@ app/
 pipeline/
   train_apriori.py     MovieLens download + mlxtend rule generation
 artifacts/             rules.parquet / catalog.parquet (generated)
+notebooks/
+  01_association_practice.ipynb  reference notebook (course material)
+  02_pipeline_expliquee.ipynb    the project explained function by function
 ```
+
+The app and pipeline code is commented in French, step by step, and cross-refers
+to the notebook cells it mirrors. Start with `notebooks/README.md` for the
+guided tour.
 
 ## Setup
 

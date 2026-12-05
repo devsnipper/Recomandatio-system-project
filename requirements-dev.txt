@@ -1,0 +1,8 @@
+# Outils de developpement, pas necessaires pour faire tourner l'API.
+# Installation : pip install -r requirements-dev.txt
+-r requirements.txt
+
+# pour ouvrir et executer les notebooks de notebooks/
+ipykernel>=6.29
+nbclient>=0.10
+nbformat>=5.10
