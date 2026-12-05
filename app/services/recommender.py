@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 from typing import Any, Iterable
 
+import numpy as np
 import pandas as pd
 
 from app.config import settings
@@ -15,18 +16,48 @@ logger = logging.getLogger(__name__)
 
 
 def _to_id_list(value: Any) -> list[int]:
-    """Normalise an antecedent/consequent cell into a list of movie ids."""
+    """Normalise an antecedent/consequent cell into a list of movie ids.
+
+    Handles every shape the column can arrive in: frozensets straight from
+    mlxtend, numpy arrays after a parquet round-trip, and strings when the
+    rules came from a CSV.
+    """
     if value is None:
         return []
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return [int(v) for v in value]
     if isinstance(value, str):
         try:
             parsed = ast.literal_eval(value)
         except (ValueError, SyntaxError):
-            return [int(p) for p in value.replace(",", " ").split() if p.strip().isdigit()]
+            return [
+                int(tok)
+                for tok in value.replace(",", " ").split()
+                if tok.strip().isdigit()
+            ]
         return _to_id_list(parsed)
+    if isinstance(value, np.ndarray):
+        return [int(v) for v in value.tolist()]
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [int(v) for v in value]
+    if isinstance(value, Iterable):
+        return [int(v) for v in value]
     return [int(value)]
+
+
+def _to_genre_list(value: Any) -> list[str]:
+    """Normalise a genres cell into a list of strings.
+
+    parquet gives back a numpy array; a raw MovieLens CSV gives the
+    pipe-separated string "Comedy|Drama".
+    """
+    if value is None:
+        return []
+    if isinstance(value, np.ndarray):
+        value = value.tolist()
+    if isinstance(value, (list, tuple, set)):
+        return [str(g) for g in value if g and str(g) != "(no genres listed)"]
+    return [
+        g for g in str(value).split("|") if g and g != "(no genres listed)"
+    ]
 
 
 class Recommender:
@@ -40,6 +71,10 @@ class Recommender:
             columns=["movieId", "title", "genres", "tmdbId", "popularity"]
         )
         self._by_id: dict[int, dict[str, Any]] = {}
+        # regles pretes a consommer : (antecedents, consequents, sup, conf, lift)
+        self._rule_rows: list[tuple[frozenset[int], list[int], float, float, float]] = []
+        # index inverse movieId -> indices des regles dont il est antecedent
+        self._rules_by_movie: dict[int, list[int]] = {}
 
     # --- loading -------------------------------------------------------
     def load(
@@ -51,10 +86,7 @@ class Recommender:
         if catalog_path.exists():
             self.catalog = pd.read_parquet(catalog_path)
             if "genres" in self.catalog.columns:
-                self.catalog["genres"] = self.catalog["genres"].apply(
-                    lambda g: list(g) if isinstance(g, (list, tuple)) else
-                    [s for s in str(g).split("|") if s and s != "(no genres listed)"]
-                )
+                self.catalog["genres"] = self.catalog["genres"].apply(_to_genre_list)
             if "popularity" not in self.catalog.columns:
                 self.catalog["popularity"] = 0.0
             self._by_id = {
@@ -69,9 +101,41 @@ class Recommender:
             rules["antecedents"] = rules["antecedents"].apply(_to_id_list)
             rules["consequents"] = rules["consequents"].apply(_to_id_list)
             self.rules = rules
-            logger.info("Loaded rules: %d", len(self.rules))
+            self._build_rule_index()
+            logger.info(
+                "Loaded rules: %d (index: %d movies)",
+                len(self.rules),
+                len(self._rules_by_movie),
+            )
         else:
             logger.warning("Rules not found at %s", rules_path)
+
+    def _build_rule_index(self) -> None:
+        """Flatten the rules once and index them by antecedent movie.
+
+        A rule only fires when its antecedent is a subset of the seeds, so a
+        rule can only ever be a candidate if one of the seeds appears in its
+        antecedent. Scanning the union of those short lists beats rescanning
+        every rule on every request.
+        """
+        self._rule_rows = []
+        self._rules_by_movie = {}
+        for row in self.rules.itertuples(index=False):
+            antecedents = frozenset(int(i) for i in row.antecedents)
+            if not antecedents:
+                continue
+            idx = len(self._rule_rows)
+            self._rule_rows.append(
+                (
+                    antecedents,
+                    [int(i) for i in row.consequents],
+                    float(row.support),
+                    float(row.confidence),
+                    float(row.lift),
+                )
+            )
+            for mid in antecedents:
+                self._rules_by_movie.setdefault(mid, []).append(idx)
 
     @property
     def ready(self) -> bool:
@@ -122,17 +186,20 @@ class Recommender:
 
         best: dict[int, dict[str, Any]] = {}
 
-        if not self.rules.empty:
-            for rule in self.rules.itertuples(index=False):
-                antecedents = set(rule.antecedents)
-                if not antecedents or not antecedents.issubset(seed_set):
+        if self._rule_rows:
+            # seules les regles citant au moins une seed peuvent se declencher
+            candidates: set[int] = set()
+            for seed in seed_set:
+                candidates.update(self._rules_by_movie.get(seed, ()))
+
+            for idx in candidates:
+                antecedents, consequents, support, confidence, lift = self._rule_rows[idx]
+                if not antecedents.issubset(seed_set):
                     continue
-                if rule.confidence < min_confidence or rule.lift < min_lift:
+                if confidence < min_confidence or lift < min_lift:
                     continue
-                score = self._score(
-                    rule.confidence, rule.lift, rule.support, len(antecedents)
-                )
-                for mid in rule.consequents:
+                score = self._score(confidence, lift, support, len(antecedents))
+                for mid in consequents:
                     mid = int(mid)
                     if mid in seed_set:
                         continue
@@ -144,9 +211,9 @@ class Recommender:
                         best[mid] = {
                             "movie": movie,
                             "score": score,
-                            "confidence": float(rule.confidence),
-                            "lift": float(rule.lift),
-                            "support": float(rule.support),
+                            "confidence": confidence,
+                            "lift": lift,
+                            "support": support,
                             "matched_antecedent": sorted(antecedents),
                             "source": "apriori",
                         }
