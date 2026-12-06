@@ -236,8 +236,19 @@ class Recommender:
         """
         df = self.catalog
         if q:
+            # regex=False est OBLIGATOIRE ici, et ce n'est pas un detail de
+            # performance. Par defaut, str.contains interprete q comme une
+            # expression reguliere, ce qui donnait deux bugs :
+            #   - q="(" levait re.error -> HTTP 500 non gere. Or tous les
+            #     titres MovieLens finissent par "(1995)", donc un utilisateur
+            #     qui tape "Toy Story (" dans une recherche a la frappe faisait
+            #     tomber la route.
+            #   - q="Toy Story (1995)" renvoyait 0 resultat : les parentheses
+            #     formaient un groupe de capture, la regex cherchait donc
+            #     "Toy Story 1995" sans parentheses, introuvable.
+            # Une recherche de titres n'a aucun besoin de regex.
             # na=False : les titres manquants ne doivent pas lever, juste sortir
-            df = df[df["title"].str.contains(q, case=False, na=False)]
+            df = df[df["title"].str.contains(q, case=False, na=False, regex=False)]
         total = len(df)
         start = (page - 1) * page_size
         # le catalogue est deja trie par popularite decroissante par le pipeline,
