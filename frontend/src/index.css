@@ -1,0 +1,106 @@
+/* Polices hebergees avec le site (pas d'appel a Google Fonts) :
+   Limelight = enseigne de cinema Art deco, Jost = geometrique annees 1920 */
+@import '@fontsource/limelight/latin.css';
+@import '@fontsource-variable/jost/wght.css';
+@import 'tailwindcss';
+
+/* Les "design tokens" de CineLink : Tailwind cree une classe pour chacun
+   (bg-velvet, text-brass, font-marquee...). On change une couleur ici,
+   tout le site suit. */
+@theme {
+  --color-velvet: #140a0d; /* noir de salle, legerement rouge comme le velours */
+  --color-velvet-raised: #1f1115; /* surfaces un cran au-dessus du fond */
+  --color-curtain: #5c1424; /* rideau de scene */
+  --color-brass: #d4a94f; /* laiton des enseignes */
+  --color-brass-light: #f1dca1; /* ampoules allumees */
+  --color-ivory: #f4ecde; /* ecran de projection : le texte principal */
+  --color-dust: #a39484; /* texte secondaire */
+
+  --font-marquee: 'Limelight', Georgia, serif;
+  --font-sans: 'Jost Variable', system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--color-velvet);
+  color: var(--color-ivory);
+  font-family: var(--font-sans);
+}
+
+/* L'enseigne lumineuse : un cadre d'ampoules autour du titre de l'accueil.
+   Le seul element "spectaculaire" du site ; tout le reste reste sobre. */
+.marquee {
+  background-color: var(--color-curtain);
+  background-image: radial-gradient(circle, var(--color-brass-light) 0 3px, transparent 3.5px);
+  background-size: 22px 22px;
+  /* "space" ne garde que des ampoules entieres, sans en couper aux bords */
+  background-repeat: space;
+  animation: marquee-power-on 1.4s ease-out both;
+}
+
+@keyframes marquee-power-on {
+  0% {
+    filter: brightness(0.35) saturate(0.4);
+  }
+  35% {
+    filter: brightness(1.15);
+  }
+  45% {
+    filter: brightness(0.6);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee {
+    animation: none;
+  }
+}
+
+/* Effet "affiche qui se deroule" au defilement.
+   Scroll-driven animation : la progression suit le scroll, pas le temps,
+   et le navigateur la calcule lui-meme (aucun JavaScript).
+   @supports : les navigateurs qui ne la connaissent pas affichent
+   simplement les cartes, sans effet. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .unroll {
+      animation: unroll linear both;
+      animation-timeline: view();
+      /* de l'entree du bas de l'ecran jusqu'a ce que la carte soit visible */
+      animation-range: entry 0% entry 100%;
+    }
+  }
+}
+
+@keyframes unroll {
+  from {
+    clip-path: inset(0 0 100% 0);
+    opacity: 0.4;
+  }
+  to {
+    /* marge negative : ne pas rogner le contour de focus clavier */
+    clip-path: inset(-12px);
+    opacity: 1;
+  }
+}
+
+/* La barre de selection monte du bas quand on choisit le premier film :
+   une animation qui repond a une action de l'utilisateur */
+@media (prefers-reduced-motion: no-preference) {
+  .tray {
+    animation: tray-in 220ms ease-out;
+  }
+}
+
+@keyframes tray-in {
+  from {
+    transform: translateY(100%);
+  }
+}
