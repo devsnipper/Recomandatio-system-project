@@ -182,6 +182,10 @@ class Recommender:
                             DataFrame par requete coute cher ; un tuple ne coute
                             rien. Le frozenset permet un issubset() immediat.
           _rules_by_movie : movieId -> indices dans _rule_rows.
+
+        Seules les regles a UN SEUL film en conclusion sont indexees, et ce
+        n'est pas une optimisation : c'est une question d'exactitude. Voir le
+        commentaire du filtre ci-dessous.
         """
         self._rule_rows = []
         self._rules_by_movie = {}
@@ -189,11 +193,30 @@ class Recommender:
             antecedents = frozenset(int(i) for i in row.antecedents)
             if not antecedents:
                 continue  # une regle sans antecedent ne peut jamais se declencher
+
+            consequents = [int(i) for i in row.consequents]
+            # Les metriques d'une regle decrivent la conclusion ENTIERE, pas
+            # chacun de ses films. Pour "A Bug's Life => {Toy Story 2, Star
+            # Wars}", confidence=0.487 et lift=7.72 signifient "48,7 % de ceux
+            # qui aiment A Bug's Life aiment LES DEUX". Attribuer ces chiffres
+            # a Star Wars seul est faux : sa vraie regle donne 0.641 et un lift
+            # de 1.92. Star Wars heritait donc du lift de Toy Story 2 et passait
+            # devant des films reellement lies.
+            #
+            # Comme Apriori genere tous les decoupages d'un itemset frequent,
+            # la regle a un seul film existe deja presque toujours a cote de la
+            # paire : mesure sur ml-latest-small, 222 540 regles sur 272 470
+            # sont conservees, et seules 6 paires (antecedent -> film) sur
+            # 222 546 disparaissent -- celles dont la regle unitaire tombait
+            # sous le seuil de lift, c'est-a-dire les associations qui
+            # n'existaient pas vraiment.
+            if len(consequents) != 1:
+                continue
             idx = len(self._rule_rows)  # position de la regle qu'on ajoute
             self._rule_rows.append(
                 (
                     antecedents,
-                    [int(i) for i in row.consequents],
+                    consequents,
                     float(row.support),
                     float(row.confidence),
                     float(row.lift),
