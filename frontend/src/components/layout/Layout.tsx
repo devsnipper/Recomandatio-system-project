@@ -53,10 +53,18 @@ export function Layout() {
         </div>
       </header>
 
-      {/* marge basse quand la barre est la, pour qu'elle ne cache pas le bas de la page */}
-      <main className={`mx-auto max-w-6xl px-5 py-10 ${showTray ? 'pb-40' : ''}`}>
+            <main className="mx-auto max-w-6xl px-5 py-10">
         <Outlet />
       </main>
+
+      {/* TMDB exige de citer la source de ses images. Marge basse quand la barre
+          de selection est la, pour qu'elle ne cache pas cette mention. */}
+      <footer className={`border-t border-brass/20 ${showTray ? 'pb-44' : ''}`}>
+        <p className="mx-auto max-w-6xl px-5 py-6 text-sm text-dust">
+          Ratings from MovieLens. Posters and summaries from TMDB. This product uses the TMDB API
+          but is not endorsed or certified by TMDB.
+        </p>
+      </footer>
 
       {showTray && <SelectionTray />}
     </div>

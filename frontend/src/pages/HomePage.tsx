@@ -26,7 +26,7 @@ export function HomePage() {
     (signal) =>
       isSearching
         ? searchMovies(apiQuery, 24, signal)
-        : listMovies({ pageSize: 24 }, signal).then((page) => page.items),
+        : listMovies({ pageSize: 24, withPosters: true }, signal).then((page) => page.items),
     [isSearching ? apiQuery : ''],
   )
 
