@@ -36,7 +36,7 @@ export function listMovies(
 
 /** GET /videos/search : recherche par titre */
 export function searchMovies(q: string, limit = 20, signal?: AbortSignal) {
-  return request<Movie[]>('/videos/search', { signal, query: { q, limit } })
+    return request<Movie[]>('/videos/search', { signal, query: { q, limit, with_posters: true } })
 }
 
 /** GET /videos/{id} : un film, avec son affiche */
